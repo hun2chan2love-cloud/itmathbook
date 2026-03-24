@@ -10,7 +10,7 @@ export async function generateQuestions(
     return `- ${area.label} (${key}): ${area.questionCount}문항, 유형: ${area.type === 'multiple_choice' ? '객관식(4지선다)' : area.type === 'short_answer' ? '주관식(단답형)' : '서술형'}, 배점: ${area.points / area.questionCount}점`;
   }).join('\n');
 
-  const prompt = `당신은 초중등 독서 교육 전문가입니다. 아래 책 정보를 바탕으로 학생의 독서 이해도를 측정하는 테스트 문항 10개를 생성해주세요.
+  const prompt = `당신은 15년 경력의 초중등 독서 교육 전문가입니다. 아래 책 정보를 바탕으로 학생의 독서 이해도를 정밀 측정하는 테스트 문항 10개를 생성해주세요.
 
 ## 책 정보
 - 제목: ${book.title}
@@ -43,10 +43,12 @@ ${areaInstructions}
 ## 규칙
 1. 객관식은 반드시 4개 선택지를 제공하고 correct_answer에 정답 선택지 전체 텍스트를 넣으세요.
 2. 주관식(short_answer)은 options를 null로, correct_answer에 모범 답안 키워드를 넣으세요.
-3. 서술형(essay)은 options를 null로, correct_answer에 채점 기준/핵심 포인트를 넣으세요.
+3. 서술형(essay)은 options를 null로, correct_answer에 채점 기준/핵심 포인트를 3가지 이상 포함하세요.
 4. question_order는 1부터 10까지 순서대로 지정하세요.
 5. 난이도(difficulty)는 책의 난이도(${book.difficulty_level})를 기준으로 1~3 범위로 설정하세요.
-6. 문항은 해당 책을 실제로 읽은 학생만 풀 수 있는 구체적인 내용으로 출제하세요.`;
+6. 문항은 해당 책을 실제로 읽은 학생만 풀 수 있는 구체적인 내용으로 출제하세요.
+7. 객관식 오답 선택지는 그럴듯하지만 명확히 틀린 것으로 만드세요.
+8. 서술형 문항은 학생이 자기 생각을 충분히 펼칠 수 있는 열린 질문으로 만드세요.`;
 
   const response = await fetch('https://api.openai.com/v1/chat/completions', {
     method: 'POST',
@@ -72,11 +74,8 @@ ${areaInstructions}
 
   const data = await response.json() as any;
   const content = data.choices[0].message.content.trim();
-
-  // JSON 파싱 (코드블록 제거)
   const jsonStr = content.replace(/```json\n?/g, '').replace(/```\n?/g, '').trim();
   const questions: GeneratedQuestion[] = JSON.parse(jsonStr);
-
   return questions;
 }
 
@@ -104,9 +103,11 @@ ${studentAnswer || '(답변 없음)'}
 - 문항 유형: ${questionType === 'short_answer' ? '주관식(단답형)' : '서술형'}
 - 만점: ${maxPoints}점
 - 0점부터 ${maxPoints}점까지 0.5점 단위로 채점하세요.
+- 답변이 없으면 0점 처리하세요.
+- 핵심 키워드가 포함되었는지, 논리적인지, 자기 생각이 담겨있는지를 평가하세요.
 
 반드시 아래 JSON 형식으로만 응답하세요:
-{"score": 숫자, "comment": "채점 코멘트"}`;
+{"score": 숫자, "comment": "채점 코멘트 (구체적으로 무엇이 좋았고 무엇이 부족한지 설명)"}`;
 
   const response = await fetch('https://api.openai.com/v1/chat/completions', {
     method: 'POST',
@@ -135,40 +136,65 @@ ${studentAnswer || '(답변 없음)'}
   return JSON.parse(jsonStr);
 }
 
-// AI 종합 피드백 생성
+// AI 종합 피드백 생성 (대폭 강화)
 export async function generateFeedback(
   apiKey: string,
   bookTitle: string,
+  bookAuthor: string,
   totalScore: number,
   factScore: number,
   inferenceScore: number,
   areaScores: Record<string, number>,
-  passed: boolean
+  passed: boolean,
+  studentName: string,
+  studentGrade: string
 ): Promise<string> {
   const areaDetails = AREA_KEYS.map(key => {
     const area = READING_AREAS[key];
     const score = areaScores[key] || 0;
     const maxPts = area.points;
-    return `- ${area.label}: ${score}/${maxPts}점`;
+    const pct = Math.round(score / maxPts * 100);
+    let level = '';
+    if (pct >= 80) level = '우수';
+    else if (pct >= 60) level = '양호';
+    else if (pct >= 40) level = '보통';
+    else level = '미흡';
+    return `- ${area.label}: ${score}/${maxPts}점 (${pct}%, ${level})`;
   }).join('\n');
 
-  const prompt = `당신은 독서 교육 코칭 전문가입니다. 아래 테스트 결과를 바탕으로 학생에게 따뜻하고 격려하는 피드백을 작성해주세요.
+  const prompt = `당신은 15년 경력의 독서 교육 코칭 전문가입니다. 아래 테스트 결과를 바탕으로 전문적이고 구체적인 진단 리포트를 작성해주세요.
+
+## 학생 정보
+- 이름: ${studentName}
+- 학년: ${studentGrade}
 
 ## 테스트 결과
-- 책: ${bookTitle}
-- 총점: ${totalScore}/100점 (${passed ? '통과 ✅' : '재도전 필요 🔄'})
-- 사실 이해 영역: ${factScore}/50점
-- 추론 이해 영역: ${inferenceScore}/50점
+- 책: 「${bookTitle}」 (${bookAuthor})
+- 총점: ${totalScore}/100점 (${passed ? '통과' : '재도전 필요'})
+- 사실 이해 영역: ${factScore}/50점 (${Math.round(factScore/50*100)}%)
+- 추론 이해 영역: ${inferenceScore}/50점 (${Math.round(inferenceScore/50*100)}%)
 
 ## 영역별 점수
 ${areaDetails}
 
-## 요구사항
-1. 잘한 영역을 칭찬하세요.
-2. 부족한 영역에 대한 구체적인 학습 조언을 제공하세요.
-3. ${passed ? '다음 단계로 나아갈 수 있도록 격려하세요.' : '재시험에서 더 좋은 결과를 얻을 수 있도록 격려하세요.'}
-4. 200자 이내로 작성하세요.
-5. 학생 눈높이에 맞는 쉬운 말로 작성하세요.`;
+## 반드시 아래 JSON 형식으로 응답하세요 (한국어):
+{
+  "overall_comment": "전체 종합 평가 (3~4문장, 학생 이름을 포함하여 따뜻하지만 전문적으로)",
+  "strength_areas": ["잘한 영역1의 구체적 칭찬", "잘한 영역2의 구체적 칭찬"],
+  "weakness_areas": ["부족한 영역1의 구체적 진단과 이유", "부족한 영역2의 구체적 진단과 이유"],
+  "area_comments": {
+    "factual": "사실적 이해 영역에 대한 2문장 상세 코멘트 (점수에 맞게)",
+    "inferential": "추론적 이해 영역에 대한 2문장 상세 코멘트",
+    "critical": "비판적 이해 영역에 대한 2문장 상세 코멘트",
+    "vocabulary": "어휘력 영역에 대한 2문장 상세 코멘트",
+    "structural": "구조 파악력 영역에 대한 2문장 상세 코멘트",
+    "creative": "적용/창의력 영역에 대한 2문장 상세 코멘트",
+    "informational": "정보 활용력 영역에 대한 2문장 상세 코멘트"
+  },
+  "study_tips": ["구체적 학습 조언1 (이 책과 연관지어서)", "구체적 학습 조언2", "구체적 학습 조언3"],
+  "next_step": "${passed ? '다음 단계로 나아가기 위한 구체적 방향 (2~3문장)' : '재시험을 위한 구체적 준비 방법 (2~3문장)'}",
+  "encouragement": "학생에게 보내는 따뜻한 격려 메시지 (2문장, 학생 눈높이)"
+}`;
 
   const response = await fetch('https://api.openai.com/v1/chat/completions', {
     method: 'POST',
@@ -179,11 +205,11 @@ ${areaDetails}
     body: JSON.stringify({
       model: 'gpt-4o-mini',
       messages: [
-        { role: 'system', content: '독서 교육 코칭 전문가입니다.' },
+        { role: 'system', content: '독서 교육 코칭 전문가입니다. 반드시 유효한 JSON만 응답하세요.' },
         { role: 'user', content: prompt }
       ],
       temperature: 0.7,
-      max_tokens: 500,
+      max_tokens: 2000,
     }),
   });
 
@@ -192,7 +218,9 @@ ${areaDetails}
   }
 
   const data = await response.json() as any;
-  return data.choices[0].message.content.trim();
+  const content = data.choices[0].message.content.trim();
+  const jsonStr = content.replace(/```json\n?/g, '').replace(/```\n?/g, '').trim();
+  return jsonStr; // JSON string으로 반환 (프론트엔드에서 파싱)
 }
 
 export interface GeneratedQuestion {
