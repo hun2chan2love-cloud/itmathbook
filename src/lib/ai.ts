@@ -136,7 +136,7 @@ ${studentAnswer || '(답변 없음)'}
   return JSON.parse(jsonStr);
 }
 
-// AI 종합 피드백 생성 (대폭 강화)
+// AI 종합 피드백 생성 (v3 강화판)
 export async function generateFeedback(
   apiKey: string,
   bookTitle: string,
@@ -159,10 +159,18 @@ export async function generateFeedback(
     else if (pct >= 60) level = '양호';
     else if (pct >= 40) level = '보통';
     else level = '미흡';
-    return `- ${area.label}: ${score}/${maxPts}점 (${pct}%, ${level})`;
+    return `- ${area.label} (${key}): ${score}/${maxPts}점 (${pct}%, ${level})`;
   }).join('\n');
 
-  const prompt = `당신은 15년 경력의 독서 교육 코칭 전문가입니다. 아래 테스트 결과를 바탕으로 전문적이고 구체적인 진단 리포트를 작성해주세요.
+  // 강점/약점 자동 분석
+  const sorted = AREA_KEYS.map(key => ({
+    key, label: READING_AREAS[key].label,
+    pct: Math.round((areaScores[key] || 0) / READING_AREAS[key].points * 100)
+  })).sort((a, b) => b.pct - a.pct);
+  const top3 = sorted.slice(0, 3).map(a => `${a.label}(${a.pct}%)`).join(', ');
+  const bottom3 = sorted.slice(-3).map(a => `${a.label}(${a.pct}%)`).join(', ');
+
+  const prompt = `당신은 15년 경력의 독서 교육 코칭 전문가입니다. 아래 테스트 결과를 바탕으로 학부모와 교사가 읽고 신뢰할 수 있는 전문적이고 구체적인 진단 리포트를 작성해주세요.
 
 ## 학생 정보
 - 이름: ${studentName}
@@ -170,30 +178,45 @@ export async function generateFeedback(
 
 ## 테스트 결과
 - 책: 「${bookTitle}」 (${bookAuthor})
-- 총점: ${totalScore}/100점 (${passed ? '통과' : '재도전 필요'})
-- 사실 이해 영역: ${factScore}/50점 (${Math.round(factScore/50*100)}%)
-- 추론 이해 영역: ${inferenceScore}/50점 (${Math.round(inferenceScore/50*100)}%)
+- 총점: ${totalScore}/100점 (${passed ? '통과' : '재도전 필요 - 60점 미만'})
+- 사실 이해 영역 합산: ${factScore}/50점 (${Math.round(factScore / 50 * 100)}%)
+- 추론 이해 영역 합산: ${inferenceScore}/50점 (${Math.round(inferenceScore / 50 * 100)}%)
 
-## 영역별 점수
+## 7개 영역별 점수
 ${areaDetails}
 
-## 반드시 아래 JSON 형식으로 응답하세요 (한국어):
+## 분석 요약
+- 상위 영역: ${top3}
+- 하위 영역: ${bottom3}
+
+## 작성 지침
+1. 학생 이름을 반드시 포함하여 개인화된 피드백을 작성하세요.
+2. 각 영역의 점수에 맞는 구체적인 코멘트를 작성하세요 (일반적인 말이 아닌 이 책과 연관된 내용으로).
+3. 약점 영역에 대해서는 "왜 이 영역이 부족한지"와 "구체적으로 어떻게 개선할 수 있는지"를 설명하세요.
+4. 학습 팁은 실행 가능하고 구체적인 행동으로 제시하세요.
+5. 격려 메시지는 학생의 학년 수준에 맞는 눈높이로 작성하세요.
+
+## 반드시 아래 JSON 형식으로만 응답하세요:
 {
-  "overall_comment": "전체 종합 평가 (3~4문장, 학생 이름을 포함하여 따뜻하지만 전문적으로)",
-  "strength_areas": ["잘한 영역1의 구체적 칭찬", "잘한 영역2의 구체적 칭찬"],
-  "weakness_areas": ["부족한 영역1의 구체적 진단과 이유", "부족한 영역2의 구체적 진단과 이유"],
+  "overall_comment": "전체 종합 평가 (4~5문장, 학생 이름 포함, 점수와 등급에 맞는 구체적인 평가)",
+  "strength_areas": ["강점1: 구체적으로 무엇을 잘했는지", "강점2: 이 능력이 향후 독서에 어떻게 도움이 되는지"],
+  "weakness_areas": ["약점1: 어떤 유형의 문제에서 어려움을 겪었고 그 원인은 무엇인지", "약점2: 이 영역이 부족하면 향후 어떤 어려움이 생기는지와 개선 방법"],
   "area_comments": {
-    "factual": "사실적 이해 영역에 대한 2문장 상세 코멘트 (점수에 맞게)",
-    "inferential": "추론적 이해 영역에 대한 2문장 상세 코멘트",
-    "critical": "비판적 이해 영역에 대한 2문장 상세 코멘트",
-    "vocabulary": "어휘력 영역에 대한 2문장 상세 코멘트",
-    "structural": "구조 파악력 영역에 대한 2문장 상세 코멘트",
-    "creative": "적용/창의력 영역에 대한 2문장 상세 코멘트",
-    "informational": "정보 활용력 영역에 대한 2문장 상세 코멘트"
+    "factual": "사실적 이해 영역에 대한 2~3문장 상세 진단",
+    "inferential": "추론적 이해 영역에 대한 2~3문장 상세 진단",
+    "critical": "비판적 이해 영역에 대한 2~3문장 상세 진단",
+    "vocabulary": "어휘력 영역에 대한 2~3문장 상세 진단",
+    "structural": "구조 파악력 영역에 대한 2~3문장 상세 진단",
+    "creative": "적용/창의력 영역에 대한 2~3문장 상세 진단",
+    "informational": "정보 활용력 영역에 대한 2~3문장 상세 진단"
   },
-  "study_tips": ["구체적 학습 조언1 (이 책과 연관지어서)", "구체적 학습 조언2", "구체적 학습 조언3"],
+  "study_tips": [
+    "학습 가이드 1: 이 책을 활용한 구체적 학습 방법",
+    "학습 가이드 2: 약점 영역 보강을 위한 실천 가능한 학습 활동",
+    "학습 가이드 3: 다음 책을 읽을 때 적용할 수 있는 독서 전략"
+  ],
   "next_step": "${passed ? '다음 단계로 나아가기 위한 구체적 방향 (2~3문장)' : '재시험을 위한 구체적 준비 방법 (2~3문장)'}",
-  "encouragement": "학생에게 보내는 따뜻한 격려 메시지 (2문장, 학생 눈높이)"
+  "encouragement": "학생에게 보내는 따뜻한 격려 메시지 (2~3문장, 학생 학년 눈높이에 맞게, 이름 포함)"
 }`;
 
   const response = await fetch('https://api.openai.com/v1/chat/completions', {
@@ -205,11 +228,11 @@ ${areaDetails}
     body: JSON.stringify({
       model: 'gpt-4o-mini',
       messages: [
-        { role: 'system', content: '독서 교육 코칭 전문가입니다. 반드시 유효한 JSON만 응답하세요.' },
+        { role: 'system', content: '당신은 초중등 독서 교육 코칭 전문가입니다. 반드시 유효한 JSON만 응답하세요. 마크다운이나 코드블록 없이 순수 JSON만 출력하세요.' },
         { role: 'user', content: prompt }
       ],
       temperature: 0.7,
-      max_tokens: 2000,
+      max_tokens: 2500,
     }),
   });
 
