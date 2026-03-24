@@ -1,21 +1,88 @@
-```txt
-npm install
-npm run dev
-```
+# 📚 독서 이해도 진단 시스템
 
-```txt
-npm run deploy
-```
+## 프로젝트 개요
+- **프로젝트명**: 디지털 리터러시 & 독서 코칭 엔진
+- **목적**: 초중등 학생의 독서 이해도를 AI 기반으로 측정하고, 결과 데이터를 축적하여 맞춤형 다음 책을 추천
+- **대상**: 초중등 학생, 교사, 학부모
 
-[For generating/synchronizing types based on your Worker configuration run](https://developers.cloudflare.com/workers/wrangler/commands/#types):
+## 주요 기능
 
-```txt
-npm run cf-typegen
-```
+### 완료된 기능
+- **AI 문항 자동 생성**: OpenAI API를 활용하여 책별 10문항 자동 생성
+- **7개 영역 이해도 측정**: 사실적 이해, 추론적 이해, 비판적 이해, 어휘력, 구조 파악력, 적용/창의력, 정보 활용력
+- **혼합형 문항**: 객관식(자동 채점) + 주관식/서술형(AI 채점)
+- **재시험 시스템**: 60점 이하 시 재시험 가능
+- **다음 책 추천 엔진**: 이해도 점수 기반 난이도 조정 + 약점 영역 보강 추천
+- **성장 추적 대시보드**: 시간에 따른 점수 변화 그래프 + 레이더 차트
+- **학생/도서 관리**: CRUD 기능 + 샘플 데이터 10권
+- **AI 코칭 피드백**: 테스트 결과에 대한 맞춤형 격려 메시지
 
-Pass the `CloudflareBindings` as generics when instantiation `Hono`:
+## URL
+- **개발 서버**: https://3000-i96wtdq98ufhevwa5ihtk-8f57ffe2.sandbox.novita.ai
 
-```ts
-// src/index.ts
-const app = new Hono<{ Bindings: CloudflareBindings }>()
-```
+## API 엔드포인트
+
+| Method | Path | 설명 |
+|--------|------|------|
+| GET | `/api/health` | 서버 헬스체크 |
+| GET | `/api/students` | 학생 목록 |
+| POST | `/api/students` | 학생 등록 |
+| GET | `/api/students/:id` | 학생 상세 (테스트 이력 포함) |
+| DELETE | `/api/students/:id` | 학생 삭제 |
+| GET | `/api/books` | 책 목록 (장르/난이도 필터) |
+| POST | `/api/books` | 책 등록 |
+| GET | `/api/books/:id` | 책 상세 (통계 포함) |
+| DELETE | `/api/books/:id` | 책 삭제 |
+| POST | `/api/tests/start` | 테스트 시작 (AI 문항 생성) |
+| POST | `/api/tests/submit` | 테스트 제출 (채점) |
+| GET | `/api/tests/result/:sessionId` | 테스트 결과 상세 |
+| GET | `/api/tests/growth/:studentId` | 성장 추적 데이터 |
+| POST | `/api/recommend/generate` | 다음 책 추천 생성 |
+| GET | `/api/recommend/history/:studentId` | 추천 이력 |
+
+## 데이터 구조
+
+### 7개 이해도 영역
+| # | 영역 | 분류 | 문항수 | 유형 | 배점 |
+|:-:|------|:----:|:------:|------|:----:|
+| 1 | 사실적 이해 | 사실 | 2 | 객관식 | 20점 |
+| 2 | 추론적 이해 | 추론 | 2 | 객관식 | 20점 |
+| 3 | 비판적 이해 | 추론 | 1 | 서술형 | 10점 |
+| 4 | 어휘력 | 사실 | 2 | 객관식 | 20점 |
+| 5 | 구조 파악력 | 사실 | 1 | 객관식 | 10점 |
+| 6 | 적용/창의력 | 추론 | 1 | 주관식 | 10점 |
+| 7 | 정보 활용력 | 추론 | 1 | 주관식 | 10점 |
+
+### 추천 로직
+- 80점 이상: 난이도 상향 추천
+- 60~79점: 약점 영역 보강 또는 같은 수준 다른 장르
+- 60점 미만: 재시험 안내 + 같은 수준 책 추천
+
+### DB 테이블
+- `students` - 학생 정보
+- `books` - 도서 정보
+- `questions` - AI 생성 문항 캐시
+- `test_sessions` - 테스트 세션 (점수/결과)
+- `test_answers` - 개별 답변 기록
+- `book_recommendations` - 추천 이력
+
+## 기술 스택
+- **Frontend**: HTML + Tailwind CSS + Chart.js
+- **Backend**: Hono (TypeScript)
+- **Database**: Cloudflare D1 (SQLite)
+- **AI**: OpenAI API (gpt-4o-mini)
+- **배포**: Cloudflare Pages
+
+## 사용 가이드
+1. 시작 화면에서 OpenAI API 키를 입력합니다
+2. 학생과 책을 등록합니다 (샘플 데이터 포함)
+3. 학생을 선택하고 책을 선택하여 테스트를 시작합니다
+4. AI가 10문항을 자동 생성하여 출제합니다
+5. 테스트 완료 후 7개 영역별 분석 결과를 확인합니다
+6. 60점 이상이면 다음 책 추천, 60점 미만이면 재시험
+7. 대시보드에서 학생의 성장 추이를 확인합니다
+
+## 배포
+- **플랫폼**: Cloudflare Pages
+- **상태**: 개발 중
+- **최종 수정**: 2026-03-24
